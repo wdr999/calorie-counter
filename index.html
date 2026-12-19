@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Calories">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Calories</title>
+<style>
+  :root { --item: 64px; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #111418; color: #f2f4f7;
+    min-height: 100vh; min-height: 100dvh;
+    display: flex; justify-content: center;
+    user-select: none; -webkit-user-select: none;
+  }
+  main {
+    width: 100%; max-width: 420px;
+    padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
+    text-align: center;
+  }
+  #diff { font-size: 88px; font-weight: 700; line-height: 1; color: #4ade80; font-variant-numeric: tabular-nums; }
+  #diffLabel { font-size: 22px; margin-top: 4px; }
+  #total { font-size: 18px; color: #98a2b3; margin-top: 14px; }
+  .over #diff, .over #diffLabel { color: #f87171; }
+
+  .dial {
+    position: relative; display: flex; justify-content: center; gap: 10px;
+    height: calc(var(--item) * 3);
+  }
+  /* highlight band behind the selected row */
+  .dial::before {
+    content: ""; position: absolute; left: 0; right: 0; top: var(--item); height: var(--item);
+    background: #252b33; border-radius: 14px;
+  }
+  .wheel {
+    position: relative; width: 84px; height: 100%;
+    overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(transparent, #000 33%, #000 67%, transparent);
+    mask-image: linear-gradient(transparent, #000 33%, #000 67%, transparent);
+  }
+  .wheel::-webkit-scrollbar { display: none; }
+  .wheel::before, .wheel::after { content: ""; display: block; height: var(--item); }
+  .wheel div {
+    height: var(--item); line-height: var(--item);
+    scroll-snap-align: center; cursor: pointer;
+    font-size: 48px; font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    font: inherit; font-size: 24px; font-weight: 600; border: 0; border-radius: 16px;
+    padding: 20px; width: 100%; cursor: pointer; background: #2563eb; color: #fff;
+  }
+  button:disabled { background: #252b33; color: #667085; cursor: default; }
+
+  #reset { margin-top: 12px; padding: 12px; font-size: 18px; background: none; border: 1px solid #3a424e; color: #98a2b3; }
+  #reset:disabled { background: none; border-color: #252b33; color: #475467; }
+
+  #confirm {
+    position: fixed; inset: 0; background: rgba(0,0,0,.75);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  #confirm[hidden] { display: none; }
+  .box { background: #1d222a; border-radius: 20px; padding: 24px; width: 100%; max-width: 340px; }
+  .box h2 { font-size: 24px; }
+  .box p { font-size: 20px; margin: 10px 0 22px; }
+  .box .row { display: flex; gap: 12px; }
+  .box #no { background: #3a424e; }
+</style>
+</head>
+<body>
+<main>
+  <section id="status" aria-live="polite">
+    <div id="diff">1500</div>
+    <div id="diffLabel">calories left</div>
+    <div id="total">Eaten today: 0 of 1500</div>
+  </section>
+
+  <section class="dial" aria-label="Calories to add">
+    <div class="wheel" tabindex="0" role="spinbutton" aria-label="Hundreds" data-values="0,1,2,3,4,5,6,7,8,9"></div>
+    <div class="wheel" tabindex="0" role="spinbutton" aria-label="Tens" data-values="0,1,2,3,4,5,6,7,8,9"></div>
+    <div class="wheel" tabindex="0" role="spinbutton" aria-label="Ones" data-values="0,5"></div>
+  </section>
+
+  <div>
+    <button id="add" disabled>Add calories</button>
+    <button id="reset" disabled>Reset today</button>
+  </div>
+</main>
+
+<div id="confirm" hidden>
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle">Are you sure?</h2>
+    <p id="confirmText"></p>
+    <div class="row">
+      <button id="no">No</button>
+      <button id="yes">Yes</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const LIMIT = 1500;
+const KEY = "calorie-counter";
+const $ = id => document.getElementById(id);
+
+// ---- dials ----
+const wheels = [...document.querySelectorAll(".wheel")].map(el => {
+  const values = el.dataset.values.split(",").map(Number);
+  const height = () => el.firstElementChild.offsetHeight;
+  const index = () => Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / height())));
+  const go = (i, behavior = "smooth") => el.scrollTo({ top: i * height(), behavior });
+
+  values.forEach((v, i) => {
+    const item = document.createElement("div");
+    item.textContent = v;
+    item.onclick = () => go(i);
+    el.appendChild(item);
+  });
+  el.addEventListener("scroll", updateButton, { passive: true });
+  el.addEventListener("keydown", e => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    go(index() + (e.key === "ArrowDown" ? 1 : -1), "auto");
+  });
+  return { el, value: () => values[index()], zero: () => go(0, "auto") };
+});
+
+const entry = () => wheels[0].value() * 100 + wheels[1].value() * 10 + wheels[2].value();
+
+function updateButton() {
+  wheels.forEach(w => w.el.setAttribute("aria-valuenow", w.value()));
+  const n = entry();
+  $("add").disabled = n === 0;
+  $("add").textContent = n === 0 ? "Add calories" : "Add " + n + " calories";
+}
+
+// ---- today's total (starts over at midnight, phone's local time) ----
+const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
+
+function loadTotal() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    return saved && saved.date === today() ? saved.total : 0;
+  } catch { return 0; }
+}
+
+function render() {
+  const total = loadTotal();
+  const diff = LIMIT - total;
+  $("diff").textContent = Math.abs(diff);
+  $("diffLabel").textContent = diff < 0 ? "calories OVER" : "calories left";
+  $("status").classList.toggle("over", diff < 0);
+  $("total").textContent = "Eaten today: " + total + " of " + LIMIT;
+  $("reset").disabled = total === 0;
+}
+
+const saveTotal = total => localStorage.setItem(KEY, JSON.stringify({ date: today(), total }));
+
+// ---- add and reset, both with are-you-sure ----
+let onYes = null;
+
+function ask(question, action) {
+  onYes = action;
+  $("confirmText").textContent = question;
+  $("confirm").hidden = false;
+  $("no").focus();
+}
+
+$("add").onclick = () => {
+  const amount = entry();
+  if (!amount) return;
+  ask("Add " + amount + " calories?", () => {
+    saveTotal(loadTotal() + amount);
+    wheels.forEach(w => w.zero());
+    updateButton();
+  });
+};
+
+$("reset").onclick = () => ask("Clear today's total and start again at " + LIMIT + " left?", () => saveTotal(0));
+
+$("no").onclick = () => { $("confirm").hidden = true; };
+
+$("yes").onclick = () => {
+  if ($("confirm").hidden) return; // ignore a double tap
+  $("confirm").hidden = true;
+  onYes();
+  render();
+};
+
+// refresh if the app is reopened, or left open past midnight
+document.addEventListener("visibilitychange", render);
+window.addEventListener("pageshow", render);
+setInterval(render, 30000);
+
+wheels.forEach(w => w.zero());
+updateButton();
+render();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
