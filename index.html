@@ -64,6 +64,10 @@
   }
   button:disabled { background: #252b33; color: #667085; cursor: default; }
 
+  .addRow { display: flex; gap: 12px; }
+  #addSnack { background: #b45309; }
+  #addMeal:disabled, #addSnack:disabled { background: #252b33; }
+
   #reset { margin-top: 12px; padding: 12px; font-size: 18px; background: none; border: 1px solid #3a424e; color: #98a2b3; }
   #reset:disabled { background: none; border-color: #252b33; color: #475467; }
 
@@ -98,7 +102,10 @@
   </section>
 
   <div>
-    <button id="add" disabled>Add calories</button>
+    <div class="addRow">
+      <button id="addMeal" disabled>Add meal</button>
+      <button id="addSnack" disabled>Add snack</button>
+    </div>
     <button id="reset" disabled>Reset today</button>
   </div>
 </main>
@@ -115,7 +122,14 @@
 </div>
 
 <script>
-const LIMIT = 1500;
+// meals in the order they happen; "ends" is on a 24-hour clock, so 13.5 is 1:30pm
+const MEALS = [
+  { name: "breakfast", cal: 300, ends: 11.5 },
+  { name: "lunch", cal: 400, ends: 13.5 },
+  { name: "dinner", cal: 500, ends: 19 },
+];
+const SNACKS = 300;
+const LIMIT = MEALS.reduce((sum, m) => sum + m.cal, SNACKS); // 1500
 const KEY = "calorie-counter";
 const $ = id => document.getElementById(id);
 
@@ -146,14 +160,13 @@ const entry = () => wheels[0].value() * 100 + wheels[1].value() * 10 + wheels[2]
 function updateButton() {
   wheels.forEach(w => w.el.setAttribute("aria-valuenow", w.value()));
   const n = entry();
-  $("add").disabled = n === 0;
-  $("add").textContent = n === 0 ? "Add calories" : "Add " + n + " calories";
+  $("addMeal").disabled = $("addSnack").disabled = n === 0;
 }
 
 // ---- today's total (starts over at midnight, phone's local time) ----
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
 
-// entries remember the hour each amount was added, to tell meals from snacks
+// each entry remembers its time and whether it was a meal or a snack
 function loadDay() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
@@ -165,22 +178,23 @@ function loadDay() {
 const saveDay = day => localStorage.setItem(KEY, JSON.stringify({ date: today(), ...day }));
 
 // ---- snack allowance ----
-// Meals are guessed from the clock: before noon is breakfast, noon-2pm is lunch,
-// 5pm on is dinner. Whatever isn't held back for a meal can be snacked.
-const BREAKFAST = 300, LUNCH = 400, DINNER = 500;
+// Each meal's calories are held back until that meal time ends. Then whatever
+// wasn't eaten joins the snack pool. A meal entry counts toward the meal whose
+// time it was added in.
 const SNACK_END = 22; // 10pm
+const clock = d => d.getHours() + d.getMinutes() / 60;
 
 function snackPlan(day, now) {
-  const hour = now.getHours() + now.getMinutes() / 60;
-  const eaten = (from, to) => day.entries
-    .filter(e => e.hour >= from && e.hour < to)
-    .reduce((sum, e) => sum + e.cal, 0);
-  const lunch = eaten(12, 14), afternoon = eaten(14, 17), dinner = eaten(17, 24);
-  const breakfast = day.total - lunch - afternoon - dinner;
-
-  let held = Math.max(0, DINNER - dinner);
-  if (hour < 14) held += Math.max(0, LUNCH - lunch);   // unused lunch is freed at 2pm
-  if (hour < 12) held += Math.max(0, BREAKFAST - breakfast); // unused breakfast at noon
+  const hour = clock(now);
+  const meals = day.entries.filter(e => e.meal !== false);
+  let held = 0, starts = 0;
+  for (const meal of MEALS) {
+    const eaten = meals
+      .filter(e => e.hour >= starts && e.hour < meal.ends)
+      .reduce((sum, e) => sum + e.cal, 0);
+    if (hour < meal.ends) held += Math.max(0, meal.cal - eaten);
+    starts = meal.ends;
+  }
 
   const pool = LIMIT - day.total - held;
   const hoursLeft = SNACK_END - hour;
@@ -196,7 +210,8 @@ function renderSnacks(day) {
     detail = "It's past 10pm";
   } else if (pool <= 0) {
     rate = "No snack calories";
-    detail = pool < 0 ? "You're " + -pool + " short for your usual meals" : held + " saved for meals";
+    if (pool < 0) detail = held ? "You're " + -pool + " short for your usual meals" : "You're " + -pool + " over for today";
+    else detail = held ? held + " saved for meals" : "All used up";
   } else {
     rate = hoursLeft > 1 ? perHour + " an hour until 10pm" : pool + " to snack before 10pm";
     detail = pool + " snack calories, " + held + " saved for meals";
@@ -227,17 +242,22 @@ function ask(question, action) {
   $("no").focus();
 }
 
-$("add").onclick = () => {
+function addCalories(isMeal) {
   const amount = entry();
   if (!amount) return;
-  ask("Add " + amount + " calories?", () => {
+  const meal = MEALS.find(m => clock(new Date()) < m.ends);
+  const kind = !isMeal ? "as a snack" : meal ? "for " + meal.name : "as a meal";
+  ask("Add " + amount + " calories " + kind + "?", () => {
     const day = loadDay();
-    day.entries.push({ hour: new Date().getHours(), cal: amount });
+    day.entries.push({ hour: clock(new Date()), cal: amount, meal: isMeal });
     saveDay({ total: day.total + amount, entries: day.entries });
     wheels.forEach(w => w.zero());
     updateButton();
   });
-};
+}
+
+$("addMeal").onclick = () => addCalories(true);
+$("addSnack").onclick = () => addCalories(false);
 
 $("reset").onclick = () => ask("Clear today's total and start again at " + LIMIT + " left?", () => saveDay({ total: 0, entries: [] }));
 
