@@ -17,11 +17,12 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     background: #111418; color: #f2f4f7;
     min-height: 100vh; min-height: 100dvh;
-    display: flex; justify-content: center;
+    display: flex; flex-direction: column; align-items: center;
     user-select: none; -webkit-user-select: none;
   }
   main {
-    width: 100%; max-width: 420px;
+    width: 100%; max-width: 420px; flex-shrink: 0;
+    min-height: 100vh; min-height: 100dvh;
     padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px);
     display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
     text-align: center;
@@ -71,16 +72,52 @@
   #reset { margin-top: 12px; padding: 12px; font-size: 18px; background: none; border: 1px solid #3a424e; color: #98a2b3; }
   #reset:disabled { background: none; border-color: #252b33; color: #475467; }
 
-  #confirm {
+  #log { width: 100%; max-width: 420px; padding: 8px 20px calc(env(safe-area-inset-bottom) + 40px); }
+  #log h2 { font-size: 22px; }
+  #log .note { color: #98a2b3; font-size: 15px; margin: 4px 0 14px; }
+  .entry { position: relative; height: 60px; margin-bottom: 8px; border-radius: 14px; overflow: hidden; }
+  .entryBody {
+    position: relative; height: 100%; padding: 0 16px; background: #1d222a;
+    display: flex; align-items: center; justify-content: space-between;
+    touch-action: pan-y; transition: transform .15s;
+  }
+  .entryBody .what { font-size: 18px; font-weight: 600; }
+  .entryBody .what.snack { color: #fbbf24; }
+  .entryBody .when { font-size: 14px; color: #98a2b3; margin-left: 8px; font-weight: 400; }
+  .entryBody .cal { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .entryDelete {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 96px;
+    padding: 0; border-radius: 0; font-size: 18px; background: #dc2626;
+    visibility: hidden; /* shown only while swiped, so no red edge peeks out */
+  }
+  .peek .entryDelete { visibility: visible; }
+
+  #confirm, #editor {
     position: fixed; inset: 0; background: rgba(0,0,0,.75);
     display: flex; align-items: center; justify-content: center; padding: 24px;
   }
-  #confirm[hidden] { display: none; }
+  #confirm[hidden], #editor[hidden] { display: none; }
   .box { background: #1d222a; border-radius: 20px; padding: 24px; width: 100%; max-width: 340px; }
   .box h2 { font-size: 24px; }
   .box p { font-size: 20px; margin: 10px 0 22px; }
   .box .row { display: flex; gap: 12px; }
-  .box #no { background: #3a424e; }
+  .box #no, .box #editCancel { background: #3a424e; }
+  .box .dial { margin: 14px 0; }
+  .box label { display: block; font-size: 15px; color: #98a2b3; margin: 14px 0 6px; }
+  .box input {
+    font: inherit; font-size: 22px; width: 100%; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid #3a424e; background: #252b33; color: #f2f4f7; color-scheme: dark;
+    user-select: text; -webkit-user-select: text; /* iPhone won't type into fields otherwise */
+  }
+  .seg { display: flex; gap: 8px; }
+  .seg button { padding: 12px; font-size: 18px; background: #252b33; color: #98a2b3; }
+  .seg button.on { background: #2563eb; color: #fff; }
+  .box .row { margin-top: 20px; }
+  .entryBody .right { display: flex; align-items: center; }
+  .entryEditBtn {
+    width: auto; margin-left: 12px; padding: 6px 12px; font-size: 15px; font-weight: 500;
+    border-radius: 10px; background: none; border: 1px solid #3a424e; color: #98a2b3;
+  }
 </style>
 </head>
 <body>
@@ -95,7 +132,7 @@
     </div>
   </section>
 
-  <section class="dial" aria-label="Calories to add">
+  <section class="dial" id="dial" aria-label="Calories to add">
     <div class="wheel" tabindex="0" role="spinbutton" aria-label="Hundreds" data-values="0,1,2,3,4,5,6,7,8,9"></div>
     <div class="wheel" tabindex="0" role="spinbutton" aria-label="Tens" data-values="0,1,2,3,4,5,6,7,8,9"></div>
     <div class="wheel" tabindex="0" role="spinbutton" aria-label="Ones" data-values="0,1,2,3,4,5,6,7,8,9"></div>
@@ -110,6 +147,12 @@
   </div>
 </main>
 
+<section id="log" aria-label="Today's log">
+  <h2>Today's log</h2>
+  <p class="note" id="logNote"></p>
+  <div id="entries"></div>
+</section>
+
 <div id="confirm" hidden>
   <div class="box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
     <h2 id="confirmTitle">Are you sure?</h2>
@@ -117,6 +160,27 @@
     <div class="row">
       <button id="no">No</button>
       <button id="yes">Yes</button>
+    </div>
+  </div>
+</div>
+
+<div id="editor" hidden>
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <h2 id="editTitle">Edit entry</h2>
+    <div class="dial" id="editDial">
+      <div class="wheel" tabindex="0" role="spinbutton" aria-label="Hundreds" data-values="0,1,2,3,4,5,6,7,8,9"></div>
+      <div class="wheel" tabindex="0" role="spinbutton" aria-label="Tens" data-values="0,1,2,3,4,5,6,7,8,9"></div>
+      <div class="wheel" tabindex="0" role="spinbutton" aria-label="Ones" data-values="0,1,2,3,4,5,6,7,8,9"></div>
+    </div>
+    <div class="seg">
+      <button id="editMeal">Meal</button>
+      <button id="editSnack">Snack</button>
+    </div>
+    <label for="editTime">Time</label>
+    <input type="time" id="editTime">
+    <div class="row">
+      <button id="editCancel">Cancel</button>
+      <button id="editSave">Save</button>
     </div>
   </div>
 </div>
@@ -134,7 +198,7 @@ const KEY = "calorie-counter";
 const $ = id => document.getElementById(id);
 
 // ---- dials ----
-const wheels = [...document.querySelectorAll(".wheel")].map(el => {
+function buildWheel(el, onScroll) {
   const values = el.dataset.values.split(",").map(Number);
   const height = () => el.firstElementChild.offsetHeight;
   const index = () => Math.max(0, Math.min(values.length - 1, Math.round(el.scrollTop / height())));
@@ -146,16 +210,19 @@ const wheels = [...document.querySelectorAll(".wheel")].map(el => {
     item.onclick = () => go(i);
     el.appendChild(item);
   });
-  el.addEventListener("scroll", updateButton, { passive: true });
+  el.addEventListener("scroll", onScroll, { passive: true });
   el.addEventListener("keydown", e => {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     e.preventDefault();
     go(index() + (e.key === "ArrowDown" ? 1 : -1), "auto");
   });
-  return { el, value: () => values[index()], zero: () => go(0, "auto") };
-});
+  return { el, value: () => values[index()], zero: () => go(0, "auto"), set: v => go(values.indexOf(v), "auto") };
+}
 
-const entry = () => wheels[0].value() * 100 + wheels[1].value() * 10 + wheels[2].value();
+const wheels = [...document.querySelectorAll("#dial .wheel")].map(el => buildWheel(el, updateButton));
+
+const amountOf = ws => ws[0].value() * 100 + ws[1].value() * 10 + ws[2].value();
+const entry = () => amountOf(wheels);
 
 function updateButton() {
   wheels.forEach(w => w.el.setAttribute("aria-valuenow", w.value()));
@@ -220,10 +287,173 @@ function renderSnacks(day) {
   $("pool").textContent = detail;
 }
 
+// ---- today's log: swipe an entry left to reveal Delete ----
+const REVEAL = 96; // width of the Delete button, in pixels
+let logKey = "";
+let openRow = null;
+
+function clockText(hour) {
+  let h = Math.floor(hour), m = Math.round((hour - h) * 60);
+  if (m === 60) { h++; m = 0; }
+  return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + (h % 24 >= 12 ? " pm" : " am");
+}
+
+function entryLabel(e) {
+  if (e.meal === false) return "Snack";
+  const meal = MEALS.find(m => e.hour < m.ends);
+  return meal ? meal.name[0].toUpperCase() + meal.name.slice(1) : "Meal";
+}
+
+function setRow(row, open) {
+  row.querySelector(".entryBody").style.transform = open ? "translateX(" + -REVEAL + "px)" : "";
+  row.classList.toggle("peek", open);
+  if (open) openRow = row; else if (openRow === row) openRow = null;
+}
+
+function makeRow(e, index) {
+  const row = document.createElement("div");
+  row.className = "entry";
+
+  const del = document.createElement("button");
+  del.className = "entryDelete";
+  del.textContent = "Delete";
+  del.onclick = () => askDelete(index);
+
+  const body = document.createElement("div");
+  body.className = "entryBody";
+  const what = document.createElement("span");
+  what.className = "what" + (e.meal === false ? " snack" : "");
+  what.textContent = entryLabel(e);
+  const when = document.createElement("span");
+  when.className = "when";
+  when.textContent = clockText(e.hour);
+  what.appendChild(when);
+  const cal = document.createElement("span");
+  cal.className = "cal";
+  cal.textContent = e.cal;
+  const edit = document.createElement("button");
+  edit.className = "entryEditBtn";
+  edit.textContent = "Edit";
+  edit.onclick = () => openEdit(index);
+  const right = document.createElement("span");
+  right.className = "right";
+  right.append(cal, edit);
+  body.append(what, right);
+
+  let startX = 0, base = 0, x = 0, dragging = false;
+  body.addEventListener("pointerdown", ev => {
+    if (ev.target.closest(".entryEditBtn")) return; // let the Edit button take its tap
+    dragging = true;
+    startX = ev.clientX;
+    base = row === openRow ? -REVEAL : 0;
+    x = base;
+    body.style.transition = "none";
+    try { body.setPointerCapture(ev.pointerId); } catch {}
+  });
+  body.addEventListener("pointermove", ev => {
+    if (!dragging) return;
+    x = Math.max(-REVEAL, Math.min(0, base + ev.clientX - startX));
+    body.style.transform = "translateX(" + x + "px)";
+    if (x < 0) row.classList.add("peek");
+  });
+  const end = ev => {
+    if (!dragging) return;
+    dragging = false;
+    body.style.transition = "";
+    const tapped = Math.abs(ev.clientX - startX) < 5;
+    setRow(row, tapped ? false : x < -REVEAL / 2); // a tap closes an open row
+  };
+  body.addEventListener("pointerup", end);
+  body.addEventListener("pointercancel", end);
+
+  row.append(del, body);
+  return row;
+}
+
+// touching anywhere else closes an open row
+document.addEventListener("pointerdown", ev => {
+  if (openRow && !openRow.contains(ev.target)) setRow(openRow, false);
+});
+
+function askDelete(index) {
+  const e = loadDay().entries[index];
+  if (!e) return;
+  ask("Delete " + e.cal + " calories (" + entryLabel(e).toLowerCase() + ", " + clockText(e.hour) + ")?", () => {
+    const day = loadDay();
+    const gone = day.entries[index];
+    if (!gone || gone.hour !== e.hour || gone.cal !== e.cal) return;
+    day.entries.splice(index, 1);
+    saveDay({ total: Math.max(0, day.total - gone.cal), entries: day.entries });
+  });
+}
+
+// ---- edit an entry: amount, meal or snack, and time ----
+const editWheels = [...document.querySelectorAll("#editDial .wheel")].map(el => buildWheel(el, updateEditSave));
+let editing = null; // { index, original, meal }
+
+function timeText(hour) {
+  let h = Math.floor(hour), m = Math.round((hour - h) * 60);
+  if (m === 60) { h++; m = 0; }
+  if (h >= 24) { h = 23; m = 59; }
+  return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+}
+
+function updateEditSave() {
+  $("editSave").disabled = amountOf(editWheels) === 0 || !$("editTime").value;
+}
+
+function setEditType(isMeal) {
+  editing.meal = isMeal;
+  $("editMeal").classList.toggle("on", isMeal);
+  $("editSnack").classList.toggle("on", !isMeal);
+}
+
+function openEdit(index) {
+  const e = loadDay().entries[index];
+  if (!e) return;
+  if (openRow) setRow(openRow, false);
+  editing = { index, original: e, meal: e.meal !== false };
+  setEditType(editing.meal);
+  $("editTime").value = timeText(e.hour);
+  $("editor").hidden = false; // show it first, the dials need room to scroll
+  [Math.floor(e.cal / 100) % 10, Math.floor(e.cal / 10) % 10, e.cal % 10].forEach((d, i) => editWheels[i].set(d));
+  updateEditSave();
+}
+
+$("editMeal").onclick = () => setEditType(true);
+$("editSnack").onclick = () => setEditType(false);
+$("editTime").oninput = updateEditSave;
+$("editCancel").onclick = () => { $("editor").hidden = true; editing = null; };
+$("editSave").onclick = () => {
+  if ($("editSave").disabled || !editing) return;
+  const [h, m] = $("editTime").value.split(":").map(Number);
+  const amount = amountOf(editWheels);
+  const day = loadDay();
+  const old = day.entries[editing.index];
+  if (old && old.hour === editing.original.hour && old.cal === editing.original.cal) {
+    day.entries[editing.index] = { hour: h + m / 60, cal: amount, meal: editing.meal };
+    saveDay({ total: Math.max(0, day.total - old.cal + amount), entries: day.entries });
+  }
+  $("editor").hidden = true;
+  editing = null;
+  render();
+};
+
+function renderLog(day) {
+  const key = JSON.stringify(day.entries);
+  if (key === logKey) return; // leave a half-swiped row alone
+  logKey = key;
+  openRow = null;
+  $("logNote").textContent = day.entries.length ? "Swipe left to delete, or tap Edit to change one" : "Nothing logged yet today";
+  const newestFirst = day.entries.map((e, i) => ({ e, i })).sort((a, b) => b.e.hour - a.e.hour || b.i - a.i);
+  $("entries").replaceChildren(...newestFirst.map(({ e, i }) => makeRow(e, i)));
+}
+
 function render() {
   const day = loadDay();
   const total = day.total;
   renderSnacks(day);
+  renderLog(day);
   const diff = LIMIT - total;
   $("diff").textContent = Math.abs(diff);
   $("diffLabel").textContent = diff < 0 ? "calories OVER" : "calories left";
@@ -261,7 +491,7 @@ $("addSnack").onclick = () => addCalories(false);
 
 $("reset").onclick = () => ask("Clear today's total and start again at " + LIMIT + " left?", () => saveDay({ total: 0, entries: [] }));
 
-$("no").onclick = () => { $("confirm").hidden = true; };
+$("no").onclick = () => { $("confirm").hidden = true; if (openRow) setRow(openRow, false); };
 
 $("yes").onclick = () => {
   if ($("confirm").hidden) return; // ignore a double tap
