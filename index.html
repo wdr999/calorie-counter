@@ -92,6 +92,8 @@
   }
   .peek .entryDelete { visibility: visible; }
 
+  #version { margin-top: 10px; font-size: 13px; color: #667085; }
+
   #confirm, #editor {
     position: fixed; inset: 0; background: rgba(0,0,0,.75);
     display: flex; align-items: center; justify-content: center; padding: 24px;
@@ -144,6 +146,7 @@
       <button id="addSnack" disabled>Add snack</button>
     </div>
     <button id="reset" disabled>Reset today</button>
+    <div id="version">Version 6</div><!-- raise by one with every push -->
   </div>
 </main>
 
